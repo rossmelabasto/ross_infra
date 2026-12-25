@@ -1,0 +1,14 @@
+{
+  "success": true,
+  "errors": [],
+  "messages": [],
+  "result_info": { "page": 1, "per_page": 100, "count": 6, "total_count": 6, "total_pages": 1 },
+  "result": [
+    { "id": "00000000000000000000000000000001", "type": "CNAME", "name": "www.example.com", "content": "example.pages.dev", "proxied": true, "proxiable": true, "ttl": 1, "settings": {}, "meta": {}, "comment": "Website", "tags": [], "created_on": "2026-01-01T00:00:00Z", "modified_on": "2026-01-01T00:00:00Z" },
+    { "id": "00000000000000000000000000000002", "type": "CNAME", "name": "app.example.com", "content": "00000000-0000-0000-0000-000000000000.cfargotunnel.com", "proxied": true, "proxiable": true, "ttl": 1, "settings": {}, "meta": {}, "comment": null, "tags": [], "created_on": "2026-01-01T00:00:00Z", "modified_on": "2026-01-01T00:00:00Z" },
+    { "id": "00000000000000000000000000000003", "type": "A", "name": "api.example.com", "content": "198.51.100.4", "proxied": false, "proxiable": true, "ttl": 300, "settings": {}, "meta": {}, "comment": null, "tags": [], "created_on": "2026-01-01T00:00:00Z", "modified_on": "2026-01-01T00:00:00Z" },
+    { "id": "00000000000000000000000000000004", "type": "TXT", "name": "_dmarc.example.com", "content": "\"v=DMARC1; p=none;\"", "proxied": false, "proxiable": false, "ttl": 1, "settings": {}, "meta": {}, "comment": null, "tags": [], "created_on": "2026-01-01T00:00:00Z", "modified_on": "2026-01-01T00:00:00Z" },
+    { "id": "a0000000000000000000000000000005", "type": "TXT", "name": "example.com", "content": "\"v=spf1 -all\"", "proxied": false, "proxiable": false, "ttl": 3600, "settings": {}, "meta": {}, "comment": null, "tags": [], "created_on": "2026-01-01T00:00:00Z", "modified_on": "2026-01-01T00:00:00Z" },
+    { "id": "b0000000000000000000000000000006", "type": "TXT", "name": "example.com", "content": "\"example-verification=placeholder\"", "proxied": false, "proxiable": false, "ttl": 1, "settings": {}, "meta": {}, "comment": null, "tags": [], "created_on": "2026-01-01T00:00:00Z", "modified_on": "2026-01-01T00:00:00Z" }
+  ]
+}

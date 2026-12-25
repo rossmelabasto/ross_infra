@@ -1,0 +1,50 @@
+# Plans on pull requests and never applies: the token it uses can only read.
+# The logs of a public repository are public, so it prints how many changes there are and not which.
+name: Cloudflare plan
+
+on:
+  pull_request:
+    paths: [cloudflare/**, scripts/plan-guard.py, .github/workflows/cloudflare-plan.yml]
+
+permissions:
+  contents: read
+
+# Naming the shell adds pipefail, so a failure of the guard is not hidden by tee.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  plan:
+    # Pull requests from forks do not receive secrets.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: cloudflare-read
+    env:
+      TOOLS_DIR: ${{ github.workspace }}/.tools
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      TF_VAR_state_passphrase: ${{ secrets.STATE_PASSPHRASE }}
+      ZONE_TFVARS: ${{ secrets.ZONE_TFVARS_JSON }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install tools
+        run: |
+          scripts/install-tools.sh tofu
+          echo "$TOOLS_DIR" >> "$GITHUB_PATH"
+      - name: Plan
+        working-directory: cloudflare
+        run: |
+          if [[ -z $CLOUDFLARE_API_TOKEN || -z $ZONE_TFVARS ]]; then
+            echo "::notice::The zone is not configured in this repository, so there is nothing to plan."
+            exit 0
+          fi
+          printf '%s' "$ZONE_TFVARS" > private.auto.tfvars.json
+          tofu init -input=false > /dev/null
+          if ! tofu plan -input=false -lock=false -no-color -out=plan.tfplan > plan.log 2>&1; then
+            echo "::error::The plan failed. Run it locally to see why: its output has private values."
+            exit 1
+          fi
+          tofu show -json plan.tfplan | ../scripts/plan-guard.py | tee -a "$GITHUB_STEP_SUMMARY"
