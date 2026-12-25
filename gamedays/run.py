@@ -246,12 +246,17 @@ class Watcher(threading.Thread):
                     self.fired.setdefault(name, time.time())
 
 
+def nodes_in_use() -> set[str]:
+    pods = json.loads(shop("get", "pods", "-l", WEB, "-o", "json"))["items"]
+    return {p["spec"]["nodeName"] for p in pods if "deletionTimestamp" not in p["metadata"]}
+
+
 def spread_replicas() -> None:
     """After losing a node both replicas end on the other one, and Kubernetes leaves them there."""
-    pods = json.loads(shop("get", "pods", "-l", WEB, "-o", "json"))["items"]
-    if len({pod["spec"].get("nodeName") for pod in pods}) < 2:
+    if len(nodes_in_use()) < 2:
         shop("rollout", "restart", "deployment/shop")
         sh("kubectl", "-n", "shop", "rollout", "status", "deployment/shop", "--timeout=120s")
+        wait_until(lambda: len(nodes_in_use()) == 2, 60, "one replica on each node")
 
 
 def run(scenario: Scenario) -> dict:

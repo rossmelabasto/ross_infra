@@ -54,7 +54,9 @@ jobs:
       - run: make up
       - run: make test
       - name: A release and a crash lose no requests
-        run: python3 gamedays/run.py --repeat 1 release pod-crash
+        run: |
+          python3 gamedays/run.py --repeat 1 release pod-crash
+          jq --exit-status --slurp 'length == 2 and all(.failed == 0)' .local/gamedays-*.jsonl
       - name: State of the cluster
         if: failure()
         run: |
