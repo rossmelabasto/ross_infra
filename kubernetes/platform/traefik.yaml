@@ -1,0 +1,23 @@
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: traefik
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    # The only entry point is a port of the server node, so losing the agent must not take it down.
+    nodeSelector:
+      node-role.kubernetes.io/control-plane: "true"
+    resources:
+      requests: { cpu: 50m, memory: 64Mi }
+      limits: { memory: 192Mi }
+    metrics:
+      prometheus:
+        addRoutersLabels: true
+        buckets: "0.05,0.1,0.25,0.5,1,2.5,5,10"
+    tracing:
+      otlp:
+        enabled: true
+        http:
+          enabled: true
+          endpoint: http://otel-collector.telemetry.svc.cluster.local:4318/v1/traces

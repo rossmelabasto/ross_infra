@@ -1,0 +1,35 @@
+image:
+  repository: ross-infra/stand-in
+  tag: "1"
+  pullPolicy: IfNotPresent
+
+replicas: 2
+
+host: shop.localhost
+tlsSecret: shop-tls
+
+# Plain settings, as environment variables. Secrets go in the Secret named below:
+# DATABASE_URL, SECRET_KEY and METRICS_TOKEN.
+env: {}
+secret: shop
+
+migrate:
+  command: [python, manage.py, migrate, --noinput]
+  # Only for pg_isready.
+  waitImage: postgres:17-alpine
+
+cleanup:
+  enabled: false
+  schedule: "41 4 * * *"
+  command: [python, manage.py, cleanup]
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 96Mi
+  limits:
+    memory: 256Mi
+
+# Seconds between leaving the service and receiving SIGTERM, so traffic stops arriving first.
+drainSeconds: 5
+terminationGracePeriodSeconds: 40

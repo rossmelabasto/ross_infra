@@ -46,7 +46,13 @@ class PlanGuard(unittest.TestCase):
 
     def test_the_summary_counts_each_kind_once(self):
         counts = guard.summarise(
-            {"resource_changes": [change("no-op", importing=True), change("delete", "create"), change("read")]}
+            {
+                "resource_changes": [
+                    change("no-op", importing=True),
+                    change("delete", "create"),
+                    change("read"),
+                ]
+            }
         )
         self.assertEqual(counts, Counter({"import": 1, "replace": 1}))
 
@@ -66,7 +72,13 @@ class RecordsToTfvars(unittest.TestCase):
         self.assertEqual(self.convert(records), self.convert(records[::-1]))
 
     def test_structured_records_stop_the_conversion(self):
-        record = {"id": "1" * 32, "type": "SRV", "name": "a.example.com", "content": "x", "data": {"port": 1}}
+        record = {
+            "id": "1" * 32,
+            "type": "SRV",
+            "name": "a.example.com",
+            "content": "x",
+            "data": {"port": 1},
+        }
         with self.assertRaises(SystemExit):
             self.convert([record])
 

@@ -1,0 +1,7 @@
+misconfigurations:
+  - id: KSV-0118
+    paths: [observability.yaml]
+    statement: The collector reads container logs of the node as root. It is alone in its namespace, without a service account token and with one capability.
+  - id: KSV-0109
+    paths: [postgres.yaml]
+    statement: The script receives the password in a variable. There is no secret in the ConfigMap.

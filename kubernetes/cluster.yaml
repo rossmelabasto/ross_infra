@@ -1,0 +1,35 @@
+apiVersion: k3d.io/v1alpha5
+kind: Simple
+metadata:
+  name: ross-infra
+image: rancher/k3s:v1.37.4-k3s1
+servers: 1
+agents: 1
+kubeAPI:
+  hostIP: 127.0.0.1
+  hostPort: "16550"
+ports:
+  - port: 127.0.0.1:18443:443
+    nodeFilters:
+      - server:0:direct
+files:
+  - source: platform/traefik.yaml
+    destination: /var/lib/rancher/k3s/server/manifests/traefik-config.yaml
+    nodeFilters:
+      - server:*
+options:
+  k3d:
+    wait: true
+    timeout: 180s
+    disableLoadbalancer: true
+  k3s:
+    extraArgs:
+      - arg: --disable=metrics-server
+        nodeFilters:
+          - server:*
+      - arg: --secrets-encryption
+        nodeFilters:
+          - server:*
+  kubeconfig:
+    updateDefaultKubeconfig: false
+    switchCurrentContext: false

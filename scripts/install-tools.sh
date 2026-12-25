@@ -21,6 +21,7 @@ helm|6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656|https://ge
 kubeconform|9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883|$github/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz|kubeconform
 actionlint|8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8|$github/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz|actionlint
 shellcheck|11b3672390576d2dc9d7172d52d51a90f917100b07e0f840a1a96bcc6bc9294e|$github/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.gz|shellcheck-v0.12.0/shellcheck
+ruff|eb8f0373b712c82e328f85665d1db98ca3442c7e3a7bf6ba64bc9cbaaf94d5d5|$github/astral-sh/ruff/releases/download/0.17.8/ruff-x86_64-unknown-linux-gnu.tar.gz|ruff-x86_64-unknown-linux-gnu/ruff
 "
 
 while IFS='|' read -r name sha url member; do

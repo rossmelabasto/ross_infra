@@ -1,0 +1,43 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["image", "replicas", "host", "tlsSecret", "secret"],
+  "properties": {
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repository", "tag"],
+      "properties": {
+        "repository": { "type": "string", "minLength": 1 },
+        "tag": { "type": "string", "minLength": 1, "not": { "const": "latest" } },
+        "pullPolicy": { "enum": ["Always", "IfNotPresent", "Never"] }
+      }
+    },
+    "replicas": { "type": "integer", "minimum": 2 },
+    "host": { "type": "string", "minLength": 1 },
+    "tlsSecret": { "type": "string", "minLength": 1 },
+    "env": { "type": "object", "additionalProperties": { "type": "string" } },
+    "secret": { "type": "string", "minLength": 1 },
+    "migrate": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "command": { "type": "array", "items": { "type": "string" } },
+        "waitImage": { "type": "string", "minLength": 1 }
+      }
+    },
+    "cleanup": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "schedule": { "type": "string" },
+        "command": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "resources": { "type": "object" },
+    "drainSeconds": { "type": "integer", "minimum": 0 },
+    "terminationGracePeriodSeconds": { "type": "integer", "minimum": 1 }
+  }
+}

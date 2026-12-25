@@ -1,0 +1,94 @@
+# Runs before anything else changes. If it fails, Helm stops and the old pods keep serving.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .Release.Name }}-migrate
+  labels:
+    {{- include "shop.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 180
+  template:
+    metadata:
+      labels:
+        {{- include "shop.labels" . | nindent 8 }}
+        app.kubernetes.io/component: migrate
+    spec:
+      {{- include "shop.podSecurity" . | nindent 6 }}
+      restartPolicy: Never
+      # Network policies reach a new pod a moment after it starts, and a migration only takes a moment.
+      initContainers:
+        - name: wait-for-database
+          image: {{ .Values.migrate.waitImage }}
+          command: [sh, -c, 'until pg_isready --quiet --timeout=2 --dbname="$DATABASE_URL"; do sleep 1; done']
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secret }}
+                  key: DATABASE_URL
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { memory: 32Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+      containers:
+        - name: migrate
+          {{- include "shop.container" . | nindent 10 }}
+          command: {{ toJson .Values.migrate.command }}
+          env:
+            # Give up instead of blocking the traffic that waits behind the same lock.
+            - name: PGOPTIONS
+              value: -c lock_timeout=5s
+            {{- include "shop.env" . | trim | nindent 12 }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+      volumes:
+        - name: tmp
+          emptyDir: { sizeLimit: 64Mi }
+{{- if .Values.cleanup.enabled }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ .Release.Name }}-cleanup
+  labels:
+    {{- include "shop.labels" . | nindent 4 }}
+spec:
+  schedule: {{ .Values.cleanup.schedule | quote }}
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 600
+      template:
+        metadata:
+          labels:
+            {{- include "shop.labels" . | nindent 12 }}
+            app.kubernetes.io/component: cleanup
+        spec:
+          {{- include "shop.podSecurity" . | nindent 10 }}
+          restartPolicy: Never
+          containers:
+            - name: cleanup
+              {{- include "shop.container" . | nindent 14 }}
+              command: {{ toJson .Values.cleanup.command }}
+              {{- with include "shop.env" . | trim }}
+              env:
+                {{- . | nindent 16 }}
+              {{- end }}
+              resources:
+                {{- toYaml .Values.resources | nindent 16 }}
+          volumes:
+            - name: tmp
+              emptyDir: { sizeLimit: 64Mi }
+{{- end }}
