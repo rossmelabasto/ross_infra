@@ -27,6 +27,11 @@ for node in server-0 agent-0; do
     docker exec --interactive "k3d-$cluster-$node" ctr --namespace k8s.io images import - >/dev/null
 done
 
+step "DNS on the server node"
+# k3s runs one copy, on any node. On the agent, losing that node would also take down DNS for the other.
+kubectl --namespace kube-system patch deployment coredns --patch \
+  '{"spec":{"template":{"spec":{"nodeSelector":{"node-role.kubernetes.io/control-plane":"true"}}}}}'
+
 step "Namespaces and network policies"
 kubectl apply -f "$root/kubernetes/platform/namespaces.yaml"
 kubectl apply -f "$root/kubernetes/platform/network-policies.yaml"
