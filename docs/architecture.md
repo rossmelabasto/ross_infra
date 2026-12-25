@@ -33,6 +33,7 @@ The nodes are containers, made by [k3d](https://k3d.io). Kubernetes is k3s 1.37,
 2. New replicas come up one at a time (`maxSurge: 1`, `maxUnavailable: 0`). Each one must answer `/readyz`, which checks the database and the migrations, and stay ready for 5 seconds before an old one leaves.
 3. An old replica leaves the service, waits 5 seconds so the ingress stops sending to it, and only then gets `SIGTERM`. It has up to 25 seconds to finish its requests.
 4. If the release does not become ready, `--rollback-on-failure` returns to the previous one.
+5. The script makes ten requests as a user would: public name, TLS and ingress. Probes ask each pod by its address, so they miss a release that is healthy and refuses its public name. If one request fails, it goes back.
 
 Migrations run while the old version is serving, so every one of them must work with the previous version: add first, remove one release later. That is a rule for the application and nothing here can enforce it.
 
@@ -54,7 +55,7 @@ Migrations run while the old version is serving, so every one of them must work 
 | Separate Prometheus, Loki, Tempo and Grafana | kube-prometheus-stack | The whole platform has to fit in 2.5 GB |
 | Tempo | Jaeger | Jaeger was the first choice, in memory and without configuration. Version 2.23 no longer has the API that the Jaeger data source of Grafana 13.4 calls, so a trace could not be opened from its log line |
 | OpenTelemetry Collector as a DaemonSet | An agent for logs and another for traces | One component receives traces and reads container logs, and it can send to other products without touching the application |
-| Retry and a one-second connection timeout at the ingress | Defaults | A dead node stays in the service for about 40 seconds. See the node game day in [game-days.md](game-days.md) |
+| Up to five attempts and a 300 ms connection timeout at the ingress | Defaults | A dead node stays in the service for about 40 seconds. That choice was measured: see the node game day in [game-days.md](game-days.md) |
 
 ## Data
 
@@ -67,7 +68,7 @@ A CronJob makes a `pg_dump` every day, checks that it can be read, and keeps sev
 ## What is measured
 
 - **Requests**: Traefik counts them by status and duration. The objectives use these numbers and not the application's, because when no replica is left only the ingress sees the errors.
-- **Traces**: they start in Traefik and continue in the application if it supports the W3C `traceparent` header.
+- **Traces**: they start in Traefik and continue in the application if it is instrumented and reads the W3C `traceparent` header. The stand-in does. ross_shopping_list has no OpenTelemetry yet, so its traces end at the ingress.
 - **Logs**: containers write JSON on their output. The collector reads the files of the node and sends them to Loki with the namespace, pod and container.
 - **State**: kube-state-metrics for replicas, jobs and nodes; the kubelets for memory and CPU.
 
