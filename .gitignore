@@ -1,0 +1,14 @@
+.local/
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfvars
+*.tfvars.json
+*_override.tf
+crash.log
+__pycache__/
+.venv/
+*.pem
+*.key
+.env
