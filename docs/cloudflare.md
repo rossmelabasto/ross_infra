@@ -30,6 +30,8 @@ The encryption is in `encryption.tofu`, a file Terraform ignores. The consequenc
 
 `cloudflare/tests/import.sh` runs the real provider against a small fake API that serves a saved zone and refuses every write. It imports, checks that the log has only `GET` requests, checks that the state is encrypted, plans again and expects no changes, and then tries a change and a deletion to see them stopped.
 
+The script drops any `CLOUDFLARE_*` variable it inherits and points the provider at `127.0.0.1`. It also passes inside a network namespace that has only a loopback interface (`unshare -rn`, with the provider already downloaded), so nothing in it depends on or reaches the real API.
+
 The fake API answers with the shape of the real one, but it is not the real one. The first plan against Cloudflare can still show differences, for example in fields with a default.
 
 ## First plan against the real zone

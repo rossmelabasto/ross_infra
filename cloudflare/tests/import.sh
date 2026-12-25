@@ -19,6 +19,8 @@ rm -f "$work"/*_override.tf
 python3 "$root/cloudflare/tests/fake_api.py" "$zone_file" "$port" "$work/requests.log" &
 api=$!
 
+# Whatever is in the environment, the provider only gets this address and a token of zeros.
+unset "${!CLOUDFLARE_@}"
 export CLOUDFLARE_BASE_URL="http://127.0.0.1:$port/client/v4"
 export CLOUDFLARE_API_TOKEN="0000000000000000000000000000000000000000"
 export TF_VAR_state_passphrase="only-for-tests-0000"
