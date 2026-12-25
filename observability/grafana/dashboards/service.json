@@ -401,7 +401,8 @@
             "spanNulls": false,
             "thresholdsStyle": {
               "mode": "dashed"
-            }
+            },
+            "axisSoftMax": 0.1
           },
           "unit": "percentunit",
           "thresholds": {
@@ -472,10 +473,13 @@
             "lineWidth": 2,
             "fillOpacity": 30,
             "showPoints": "never",
-            "spanNulls": false
+            "spanNulls": false,
+            "axisSoftMax": 2
           },
           "unit": "none",
-          "min": 0
+          "min": 0,
+          "noValue": "None",
+          "decimals": 0
         },
         "overrides": []
       },
@@ -571,7 +575,8 @@
             "spanNulls": false
           },
           "unit": "none",
-          "min": 0
+          "min": 0,
+          "decimals": 0
         },
         "overrides": []
       },
@@ -630,7 +635,7 @@
       "description": "Open a line to go to its trace.",
       "options": {
         "showTime": true,
-        "wrapLogMessage": true,
+        "wrapLogMessage": false,
         "enableLogDetails": true
       }
     }
