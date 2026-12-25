@@ -61,7 +61,7 @@ flowchart LR
 | Failure | Failed requests | Recovered in |
 | --- | --- | --- |
 | A release with its migration, five times | 0 of 2,931 | 19 s, unnoticed |
-| One of two replicas killed, five times | 0 of 1,738 | 7 s, unnoticed |
+| One of two replicas killed, five times | 0 of 1,738, [but not always](docs/game-days.md#what-they-showed) | 7 s |
 | A release that cannot start | 0 | 96 s, rolled back alone |
 | A migration that breaks the running version | 232 | 13 s, undone when the alert fired |
 | PostgreSQL killed | 101 | 6 s, alone |
@@ -78,7 +78,7 @@ Alerts fire sooner here than in a service with history. [Game days](docs/game-da
 
 `make test` needs the cluster. It takes less than a minute.
 
-GitHub Actions is set up to run both, plus a release and a crash that must not lose a request.
+GitHub Actions is set up to run both, plus a release that must not lose a request and a crash that may lose at most one second of them.
 
 ## Known limits
 

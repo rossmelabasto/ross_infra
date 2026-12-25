@@ -40,6 +40,16 @@ Median, with the lowest and highest in parentheses when they differ. Times are s
 
 **Zero lost requests is true for these cases and at this traffic.** Releases, drains and the death of one replica lost nothing in 15 runs. That is 6,565 requests at 20 per second, not a load test.
 
+**For a killed replica, that zero was partly luck.** The first run on GitHub Actions lost 1 request of 325, and one of three later runs here lost 6 of 353, all within 0.7 seconds. Repeating it with about 130 reads per second and six kills in a row, against the stand-in application, showed two ways to lose one:
+
+| How the replica dies | Failed requests | What the user gets |
+| --- | --- | --- |
+| Its pod is deleted by force, as in the table above | 26 of 1,883 | 503 from the replica itself, or 502 |
+| The same, without the network policies | 0 of 2,312 | |
+| Its process is killed | 1 to 3 per kill, in four kills | 502 from the ingress |
+
+Deleting by force removes the pod from the API while its process is still alive for a moment. Without a pod, the network policies stop letting it reach PostgreSQL, so it answers 503 to what still reaches it. The policies stay: they matter more than those requests, and a planned stop drains first. A client that cannot lose a request has to retry it.
+
 **An alert on 5xx does not see everything.** A release with a wrong `ALLOWED_HOSTS` answers 400 to everyone, its probes pass, and no alert fires. What catches it is the check at the end of the deploy, which asks through the public name. It still costs about 22 seconds of errors, because the check runs when the release is already out. Avoiding that needs a canary.
 
 **Expand and contract is not a formality.** Renaming a column breaks the version that is running, at once and in every replica. Probes stay green because they do not read that table.

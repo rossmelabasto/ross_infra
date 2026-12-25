@@ -53,10 +53,15 @@ jobs:
           echo "$TOOLS_DIR" >> "$GITHUB_PATH"
       - run: make up
       - run: make test
-      - name: A release and a crash lose no requests
+      # A crash may lose the requests that reach the replica while it dies: docs/game-days.md.
+      # Twenty are one second of this traffic. More means that the service did not fail over.
+      - name: A release loses no requests, and a crash less than a second of them
         run: |
           python3 gamedays/run.py --repeat 1 release pod-crash
-          jq --exit-status --slurp 'length == 2 and all(.failed == 0)' .local/gamedays-*.jsonl
+          jq --exit-status --slurp '
+            (map(select(.scenario == "release")) | length == 1 and .[0].failed == 0)
+            and (map(select(.scenario == "pod-crash")) | length == 1 and .[0].failed <= 20)
+          ' .local/gamedays-*.jsonl
       - name: State of the cluster
         if: failure()
         run: |
