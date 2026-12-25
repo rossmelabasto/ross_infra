@@ -1,13 +1,11 @@
 """A small stand-in for ross_shopping_list, with the same operations contract.
 
-It exists to test the platform before the real image is ready, and to break on purpose:
-FAULT_ERROR_RATE makes that share of the pages answer 500 while the probes stay healthy.
+It lets the platform be tried and tested without building the real application.
 """
 
 import hmac
 import json
 import os
-import random
 import sys
 import time
 from datetime import UTC, datetime
@@ -25,7 +23,6 @@ from manage import MIGRATIONS
 
 DATABASE_URL = os.environ["DATABASE_URL"]
 METRICS_TOKEN = os.environ.get("METRICS_TOKEN", "")
-ERROR_RATE = float(os.environ.get("FAULT_ERROR_RATE", "0"))
 PLATFORM_PATHS = ("/healthz", "/readyz", "/metrics")
 
 requests = Counter("http_requests_total", "Requests", ["method", "route", "status"])
@@ -57,8 +54,6 @@ def ready() -> tuple[int, str]:
 
 
 def visit() -> tuple[int, str]:
-    if random.random() < ERROR_RATE:
-        return 500, "fault injected"
     try:
         number = query("INSERT INTO visit DEFAULT VALUES RETURNING id")[0]
     except psycopg.Error as error:

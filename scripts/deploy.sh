@@ -13,8 +13,6 @@ helm upgrade shop "$root/kubernetes/charts/shop" \
   --timeout "${DEPLOY_TIMEOUT:-4m}" \
   "$@"
 
-[[ -n ${SKIP_SMOKE:-} ]] && exit 0
-
 # Probes ask each pod by its address. This asks as a user does: public name, TLS and ingress.
 step "Checking $url$smoke_path"
 for _ in 1 2 3 4 5 6 7 8 9 10; do

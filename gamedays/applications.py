@@ -10,9 +10,8 @@ from load import Client, Request, Sample
 class StandIn:
     """Every page of the stand-in writes a row."""
 
-    # A release that starts, passes its probes and fails some requests.
-    faulty = "env.FAULT_ERROR_RATE=0.3"
-    # Makes the database take 600 ms more on each request.
+    table, column = "visit", "id"
+    # Makes a query that every request needs take 600 ms more.
     slow = """
         CREATE FUNCTION gameday_slow() RETURNS trigger LANGUAGE plpgsql AS
           $$ BEGIN PERFORM pg_sleep(0.6); RETURN NEW; END $$;
@@ -33,8 +32,7 @@ class StandIn:
 class ShoppingList:
     """Reads a household four times out of five, and adds an item the fifth."""
 
-    # One millisecond is enough for the probes and for some of the queries.
-    faulty = "env.DB_STATEMENT_TIMEOUT_MS=1"
+    table, column = "shopping_item", "text"
     slow = """
         CREATE FUNCTION gameday_slow() RETURNS boolean LANGUAGE plpgsql AS
           $$ BEGIN PERFORM pg_sleep(0.6); RETURN true; END $$;
@@ -59,7 +57,7 @@ class ShoppingList:
         household = self.post("households", {"name": "Game day"})
         self.household = f"/api/v1/households/{household['id']}"
 
-    def manage(self, code: str, stdin: str = "") -> str:
+    def manage(self, code: str, stdin: str) -> None:
         command = ["kubectl", "--namespace", "shop", "exec", "-i", "deployment/shop", "--"]
         done = subprocess.run(
             [*command, "python", "manage.py", "shell", "--no-imports", "--command", code],
@@ -70,7 +68,6 @@ class ShoppingList:
         )
         if done.returncode:
             raise RuntimeError(done.stderr)
-        return done.stdout
 
     def post(self, path: str, body: dict) -> dict:
         request = Request(f"/api/v1/{path}", "POST", self.headers, json.dumps(body))
@@ -88,6 +85,8 @@ class ShoppingList:
 
     def lost_writes(self, samples: list[Sample]) -> int:
         """Items the application confirmed and the database does not have."""
-        code = "from shopping.models import Item; print(*Item.objects.values_list('id', flat=True))"
-        stored = set(self.manage(code).split())
+        query = ["psql", "-U", "postgres", "-d", "shop", "-Atc", "SELECT id FROM shopping_item"]
+        command = ["kubectl", "--namespace", "shop", "exec", "postgres-0", "--", *query]
+        done = subprocess.run(command, env=self.env, capture_output=True, text=True, check=True)
+        stored = set(done.stdout.split())
         return sum(s.write_id not in stored for s in samples if s.write_id and not s.failed)

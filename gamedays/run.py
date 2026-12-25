@@ -5,10 +5,12 @@ Usage: run.py [--repeat N] [scenario ...]     (default: every scenario, 3 times)
 """
 
 import argparse
+import contextlib
 import json
 import os
 import statistics
 import subprocess
+import threading
 import time
 from collections import Counter
 from collections.abc import Callable
@@ -17,7 +19,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from applications import ShoppingList, StandIn
-from load import Client, Load
+from load import Client, Load, Sample
 
 ROOT = Path(__file__).resolve().parent.parent
 LOCAL = ROOT / ".local"
@@ -26,6 +28,8 @@ CLUSTER = "k3d-ross-infra"
 PER_SECOND = 20
 WARM_UP = 30
 SETTLE = 10
+SLOW_SECONDS = 0.5  # the latency objective
+WEB = "app.kubernetes.io/component=web"
 
 _application: StandIn | ShoppingList | None = None
 
@@ -70,16 +74,26 @@ def wait_until(condition: Callable[[], bool], limit: float, what: str) -> float:
     raise TimeoutError(what)
 
 
+def wait_until_steady(condition: Callable[[], bool], hold: float, limit: float) -> float:
+    """When the condition began to be true for good: failures take a moment to show."""
+    started, since = time.time(), None
+    while time.time() - started < limit:
+        try:
+            since = (since or time.time()) if condition() else None
+        except (RuntimeError, ValueError):
+            since = None
+        if since and time.time() - since >= hold:
+            return since
+        time.sleep(0.5)
+    raise TimeoutError("the service to recover")
+
+
 def healthy() -> bool:
     web = json.loads(shop("get", "deployment", "shop", "-o", "json"))
-    database = json.loads(shop("get", "statefulset", "postgres", "-o", "json"))
     nodes = json.loads(kubectl("get", "nodes", "-o", "json"))["items"]
-    status = web["status"]
     return (
-        status.get("observedGeneration") == web["metadata"]["generation"]
-        and status.get("replicas") == status.get("availableReplicas") == web["spec"]["replicas"]
-        and status.get("updatedReplicas") == web["spec"]["replicas"]
-        and database["status"].get("readyReplicas") == 1
+        service_restored()
+        and web["status"].get("replicas") == web["spec"]["replicas"]
         and all(
             c["status"] == "True"
             for n in nodes
@@ -102,10 +116,11 @@ class Scenario:
     expect: set[str] = field(default_factory=set)  # any of these counts as detected
     repair: Callable[[], object] | None = None  # what the runbook says, done when the alert fires
     cleanup: Callable[[], object] | None = None
+    settle: float = SETTLE  # how long everything must stay well to call it recovered
 
 
 def web_pods() -> list[str]:
-    return shop("get", "pods", "-l", "app.kubernetes.io/component=web", "-o", "name").split()
+    return shop("get", "pods", "-l", WEB, "-o", "name").split()
 
 
 def fresh_release() -> None:
@@ -122,6 +137,10 @@ def drain_agent() -> None:
         "--delete-emptydir-data",
         "--timeout=120s",
     )
+
+
+def rename_column(old: str, new: str) -> None:
+    psql(f"ALTER TABLE {application().table} RENAME COLUMN {old} TO {new}")
 
 
 def application() -> StandIn | ShoppingList:
@@ -160,11 +179,11 @@ SCENARIOS = {
         "A release that is ready but refuses its own public address",
         lambda: deploy("--set-string", "env.ALLOWED_HOSTS=wrong.example.com", check=False),
     ),
-    "bad-release-errors": Scenario(
-        "A release that passes every check and fails some requests",
-        lambda: deploy("--set-string", application().faulty, SKIP_SMOKE="1"),
+    "bad-migration": Scenario(
+        "A migration renames a column that the running version uses",
+        lambda: rename_column(application().column, "renamed"),
         expect={"ErrorsBurnFast"},
-        repair=lambda: sh("helm", "rollback", "shop", "--namespace", "shop", "--wait"),
+        repair=lambda: rename_column("renamed", application().column),
     ),
     "database-crash": Scenario(
         "PostgreSQL killed without warning",
@@ -178,7 +197,7 @@ SCENARIOS = {
         repair=lambda: shop("scale", "statefulset/postgres", "--replicas=1"),
     ),
     "slow-database": Scenario(
-        "The database takes 600 ms more on each request",
+        "A query that every request makes takes 600 ms more",
         lambda: psql(application().slow),
         expect={"LatencyBurnFast"},
         repair=lambda: psql(application().fast),
@@ -188,6 +207,7 @@ SCENARIOS = {
         lambda: sh("docker", "kill", f"{CLUSTER}-agent-0"),
         expect={"NodeDown"},
         cleanup=lambda: sh("docker", "start", f"{CLUSTER}-agent-0"),
+        settle=60,  # Kubernetes needs about 40 seconds to notice, and nothing looks wrong before
     ),
     "server-restart": Scenario(
         "The only server node restarts, with the control plane, the ingress and the database",
@@ -210,82 +230,101 @@ def fresh_prometheus() -> None:
     )
 
 
+class Watcher(threading.Thread):
+    """Notes when each alert fires, also while a command that takes long is running."""
+
+    def __init__(self):
+        super().__init__(daemon=True)
+        self.fired: dict[str, float] = {}
+        self.stopping = threading.Event()
+
+    def run(self) -> None:
+        while not self.stopping.wait(0.5):
+            # The API server can be what is down.
+            with contextlib.suppress(RuntimeError, ValueError):
+                for name in firing():
+                    self.fired.setdefault(name, time.time())
+
+
+def spread_replicas() -> None:
+    """After losing a node both replicas end on the other one, and Kubernetes leaves them there."""
+    pods = json.loads(shop("get", "pods", "-l", WEB, "-o", "json"))["items"]
+    if len({pod["spec"].get("nodeName") for pod in pods}) < 2:
+        shop("rollout", "restart", "deployment/shop")
+        sh("kubectl", "-n", "shop", "rollout", "status", "deployment/shop", "--timeout=120s")
+
+
 def run(scenario: Scenario) -> dict:
     wait_until(healthy, 300, "a healthy cluster before starting")
+    spread_replicas()
     fresh_prometheus()
     load = Load(application(), PER_SECOND)
-    alerts: dict[str, float] = {}
+    watcher = Watcher()
 
-    def watch() -> bool:
-        for name in firing():
-            alerts.setdefault(name, time.time())
-        return bool(scenario.expect & alerts.keys())
+    def recovered() -> bool:
+        latest = load.samples[-PER_SECOND:]
+        return not any(bad(sample) for sample in latest) and service_restored()
 
     try:
         with load:
             time.sleep(WARM_UP)
             if (early := firing()) or any(s.failed for s in load.samples):
                 raise RuntimeError(f"not healthy before starting: {early or load.samples[-1]}")
-            injector_started = time.time()
+            watcher.start()
+            zero = time.time()
             scenario.inject()
-            injected = time.time()
-            if scenario.expect and scenario.repair:
-                wait_until(watch, 600, f"any of {scenario.expect}")
+            if scenario.repair:
+                wait_until(
+                    lambda: bool(scenario.expect & watcher.fired.keys()),
+                    600,
+                    f"any of {scenario.expect}",
+                )
                 scenario.repair()
-            # Without a repair the cluster heals alone: keep watching for the alert until it does.
-            restored = None
-            limit = time.time() + 400
-            while restored is None or time.time() < restored + SETTLE:
-                if time.time() > limit:
-                    raise TimeoutError("the service did not recover")
-                try:
-                    watch()
-                    failing = any(s.failed for s in load.samples[-PER_SECOND:])
-                    if restored is None and not failing and service_restored():
-                        restored = time.time()
-                except (RuntimeError, ValueError):
-                    pass
-                time.sleep(0.5)
+            restored = wait_until_steady(recovered, scenario.settle, 400)
     finally:
+        watcher.stopping.set()
         if scenario.cleanup:
             scenario.cleanup()
+    wait_until(healthy, 300, "a healthy cluster after finishing")
 
-    # Injecting a release takes as long as the release, so its clock starts with the command.
-    zero = injector_started
     during = [s for s in load.samples if s.at >= zero]
     failed = [s for s in during if s.failed]
-    detected = [at for name, at in alerts.items() if name in scenario.expect]
+    affected = [s for s in during if bad(s)]
+    fired = dict(sorted(watcher.fired.items(), key=lambda item: item[1]))
+    detected = [at for name, at in fired.items() if name in scenario.expect]
     return {
         "requests": len(during),
         "failed": len(failed),
+        "failed_writes": sum(s.write_id is not None for s in failed),
+        "slow": len(affected) - len(failed),
+        "slowest_seconds": round(max(s.seconds for s in during), 2),
         "lost_writes": application().lost_writes(load.samples),
         "outcomes": dict(Counter(s.outcome for s in failed)),
-        "failing_seconds": round(
-            max(s.at + s.seconds for s in failed) - min(s.at for s in failed), 1
-        )
-        if failed
-        else 0,
-        "slow": sum(s.seconds > 0.5 for s in during if not s.failed),
-        "slowest_seconds": round(max(s.seconds for s in during), 2),
-        "inject_seconds": round(injected - zero, 1),
-        "detected_seconds": round(min(detected) - zero, 1) if detected else None,
-        "last_failure_seconds": round(max(s.at for s in failed) - zero, 1) if failed else None,
-        "restored_seconds": round(restored - zero, 1),
-        "alerts": {
-            name: round(at - zero, 1) for name, at in sorted(alerts.items(), key=lambda a: a[1])
-        },
+        # Every time counts from the moment the failure is caused.
+        "users_from": round(min(s.at for s in affected) - zero, 1) if affected else None,
+        "users_until": round(max(s.at + s.seconds for s in affected) - zero, 1)
+        if affected
+        else None,
+        "detected": round(min(detected) - zero, 1) if detected else None,
+        "restored": round(restored - zero, 1),
+        "alerts": {name: round(at - zero, 1) for name, at in fired.items()},
     }
+
+
+def bad(sample: Sample) -> bool:
+    return sample.failed or sample.seconds > SLOW_SECONDS
 
 
 def service_restored() -> bool:
     web = json.loads(shop("get", "deployment", "shop", "-o", "json"))
-    status = web["status"]
-    wanted = web["spec"]["replicas"]
+    database = json.loads(shop("get", "statefulset", "postgres", "-o", "json"))
+    status, wanted = web["status"], web["spec"]["replicas"]
     return (
         status.get("observedGeneration") == web["metadata"]["generation"]
         and status.get("availableReplicas", 0) >= wanted
         and status.get("updatedReplicas", 0) >= wanted
         and status.get("unavailableReplicas", 0) == 0
+        and database["status"].get("readyReplicas") == 1
     )
 
 
@@ -308,7 +347,7 @@ def main() -> None:
             with output.open("a") as file:
                 file.write(json.dumps({"scenario": name, "run": number, **result}) + "\n")
             print(name, number, json.dumps(result), flush=True)
-        for key in ("failed", "detected_seconds", "restored_seconds"):
+        for key in ("failed", "slow", "users_until", "detected", "restored"):
             values = [r[key] for r in results if r[key] is not None]
             if values:
                 print(
