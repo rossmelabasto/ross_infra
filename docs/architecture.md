@@ -53,6 +53,7 @@ Migrations run while the old version is serving, so every one of them must work 
 | PostgreSQL in a plain StatefulSet | CloudNativePG | One instance with a daily dump does not need an operator. For replicas, failover or point-in-time recovery it would be the right choice |
 | Own Helm chart for the application, plain manifests for the rest | Charts for everything | Only the application needs release history, hooks and rollback |
 | Separate Prometheus, Loki, Tempo and Grafana | kube-prometheus-stack | The whole platform has to fit in 2.5 GB |
+| CoreDNS moved to the server node | One copy on any node, as k3s leaves it | On the agent, losing that node also took down DNS for the other. Two copies would survive either node, but the server is already a single point of failure |
 | Tempo | Jaeger | Jaeger was the first choice, in memory and without configuration. Version 2.23 no longer has the API that the Jaeger data source of Grafana 13.4 calls, so a trace could not be opened from its log line |
 | OpenTelemetry Collector as a DaemonSet | An agent for logs and another for traces | One component receives traces and reads container logs, and it can send to other products without touching the application |
 | Up to five attempts and a 300 ms connection timeout at the ingress | Defaults | A dead node stays in the service for about 40 seconds. That choice was measured: see the node game day in [game-days.md](game-days.md) |
@@ -75,6 +76,10 @@ A CronJob makes a `pg_dump` every day, checks that it can be read, and keeps sev
 Objectives over 30 days: 99.5% of requests without a server error, and 99% in under 500 ms. Alerts use two windows and two burn rates, [as in the SRE workbook](https://sre.google/workbook/alerting-on-slos/). `promtool` tests them against six hours of synthetic traffic: a total outage pages in the fifth minute, and a leak of 4% of the requests is caught by the slow alert only.
 
 There is no Alertmanager: an alert that fires is visible in Prometheus and Grafana, and nobody is called.
+
+## Size
+
+With the real application, the two node containers used between 1.6 and 2.2 GiB in total during the last game days, and up to 2.5 GiB in earlier runs. `docker stats` measured it.
 
 ## Limits
 
