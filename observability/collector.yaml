@@ -1,0 +1,67 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: otel-collector
+  namespace: telemetry
+spec:
+  # Each node sends its traces to its own collector.
+  internalTrafficPolicy: Local
+  selector:
+    app.kubernetes.io/name: otel-collector
+  ports:
+    - name: otlp-http
+      port: 4318
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: otel-collector
+  namespace: telemetry
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: otel-collector
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: otel-collector
+      annotations:
+        prometheus.io/port: "8888"
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: collector
+          image: otel/opentelemetry-collector-k8s:0.167.0
+          args: [--config=/etc/otel/config.yaml]
+          env:
+            - name: GOMEMLIMIT
+              value: 100MiB
+          ports:
+            - { name: otlp-http, containerPort: 4318 }
+            - { name: metrics, containerPort: 8888 }
+          readinessProbe:
+            httpGet: { path: /, port: 13133 }
+          resources:
+            requests: { cpu: 25m, memory: 64Mi }
+            limits: { memory: 128Mi }
+          securityContext:
+            # Container logs belong to root on the node.
+            runAsUser: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+              add: [DAC_READ_SEARCH]
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - { name: config, mountPath: /etc/otel, readOnly: true }
+            - { name: logs, mountPath: /var/log/pods, readOnly: true }
+      volumes:
+        - name: config
+          configMap:
+            name: otel-collector
+        - name: logs
+          hostPath:
+            path: /var/log/pods
+            type: Directory

@@ -1,0 +1,50 @@
+rule_files:
+  - ../slo.rules.yml
+  - ../alerts.rules.yml
+
+evaluation_interval: 5s
+
+tests:
+  - name: a stuck release is not an outage
+    interval: 5s
+    input_series:
+      - series: kube_deployment_spec_replicas{namespace="shop", deployment="shop"}
+        values: 2x60
+      - series: kube_deployment_status_replicas_available{namespace="shop", deployment="shop"}
+        values: 2x60
+      - series: kube_deployment_status_replicas_unavailable{namespace="shop", deployment="shop"}
+        values: 0x10 1x50
+    alert_rule_test:
+      - { eval_time: 1m, alertname: RolloutStuck }
+      - { eval_time: 3m, alertname: ServiceDown }
+      - { eval_time: 3m, alertname: ReplicasMissing }
+      - eval_time: 3m
+        alertname: RolloutStuck
+        exp_alerts:
+          - exp_labels: { severity: ticket, namespace: shop, deployment: shop }
+            exp_annotations:
+              summary: "A release of shop does not become ready, and the old one still serves"
+              runbook: docs/runbooks/bad-release.md
+
+  - name: a normal restart of a pod does not alert
+    interval: 5s
+    input_series:
+      - series: kube_statefulset_status_replicas_ready{namespace="shop", statefulset="postgres"}
+        values: 1x10 0x2 1x20
+    alert_rule_test:
+      - { eval_time: 1m5s, alertname: DatabaseDown }
+
+  - name: a backup is missed
+    interval: 1h
+    input_series:
+      - series: kube_cronjob_status_last_successful_time{namespace="shop", cronjob="postgres-backup"}
+        values: 0x48
+    alert_rule_test:
+      - { eval_time: 25h, alertname: BackupMissing }
+      - eval_time: 27h
+        alertname: BackupMissing
+        exp_alerts:
+          - exp_labels: { severity: ticket, namespace: shop, cronjob: postgres-backup }
+            exp_annotations:
+              summary: "The last backup is more than 26 hours old"
+              runbook: docs/runbooks/restore.md

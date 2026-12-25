@@ -1,0 +1,108 @@
+# "page" is for what users notice now. "ticket" can wait until the morning.
+groups:
+  - name: slo-burn
+    rules:
+      - alert: ErrorsBurnFast
+        expr: >
+          slo:error_ratio:rate1h > 14.4 * 0.005
+          and slo:error_ratio:rate5m > 14.4 * 0.005
+        labels: { severity: page }
+        annotations:
+          summary: "Server errors: spending 2% of the 30-day budget in one hour"
+          runbook: docs/runbooks/slo-burn.md
+      - alert: ErrorsBurnSlow
+        expr: >
+          slo:error_ratio:rate6h > 6 * 0.005
+          and slo:error_ratio:rate30m > 6 * 0.005
+        for: 2m
+        labels: { severity: page }
+        annotations:
+          summary: "Server errors: spending 5% of the 30-day budget in six hours"
+          runbook: docs/runbooks/slo-burn.md
+      - alert: LatencyBurnFast
+        expr: >
+          slo:slow_ratio:rate1h > 14.4 * 0.01
+          and slo:slow_ratio:rate5m > 14.4 * 0.01
+        labels: { severity: page }
+        annotations:
+          summary: "Slow requests: spending 2% of the 30-day budget in one hour"
+          runbook: docs/runbooks/slo-burn.md
+      - alert: LatencyBurnSlow
+        expr: >
+          slo:slow_ratio:rate6h > 6 * 0.01
+          and slo:slow_ratio:rate30m > 6 * 0.01
+        for: 2m
+        labels: { severity: page }
+        annotations:
+          summary: "Slow requests: spending 5% of the 30-day budget in six hours"
+          runbook: docs/runbooks/slo-burn.md
+
+  # Causes. They say where to look, and some of them fire before users notice.
+  - name: causes
+    rules:
+      - alert: ServiceDown
+        expr: kube_deployment_status_replicas_available{namespace="shop", deployment="shop"} == 0
+        for: 15s
+        labels: { severity: page }
+        annotations:
+          summary: "No replica of the shop is available"
+          runbook: docs/runbooks/service-down.md
+
+      - alert: DatabaseDown
+        expr: kube_statefulset_status_replicas_ready{namespace="shop", statefulset="postgres"} == 0
+        for: 15s
+        labels: { severity: page }
+        annotations:
+          summary: "PostgreSQL is not ready"
+          runbook: docs/runbooks/database-down.md
+
+      - alert: ReplicasMissing
+        expr: >
+          kube_deployment_status_replicas_available{namespace="shop"}
+          < kube_deployment_spec_replicas{namespace="shop"}
+        for: 1m
+        labels: { severity: ticket }
+        annotations:
+          summary: "{{ $labels.deployment }} has fewer replicas than asked for"
+          runbook: docs/runbooks/service-down.md
+
+      - alert: RolloutStuck
+        expr: >
+          kube_deployment_status_replicas_unavailable{namespace="shop"} > 0
+          and kube_deployment_status_replicas_available{namespace="shop"}
+          >= kube_deployment_spec_replicas{namespace="shop"}
+        for: 45s
+        labels: { severity: ticket }
+        annotations:
+          summary: "A release of {{ $labels.deployment }} does not become ready, and the old one still serves"
+          runbook: docs/runbooks/bad-release.md
+
+      - alert: MigrationFailed
+        expr: kube_job_status_failed{namespace="shop", job_name=~".*-migrate"} > 0
+        labels: { severity: ticket }
+        annotations:
+          summary: "The migration job {{ $labels.job_name }} has failed attempts"
+          runbook: docs/runbooks/bad-release.md
+
+      - alert: NodeDown
+        expr: kube_node_status_condition{condition="Ready", status="true"} == 0
+        for: 15s
+        labels: { severity: page }
+        annotations:
+          summary: "Node {{ $labels.node }} is not ready"
+          runbook: docs/runbooks/node-down.md
+
+      - alert: BackupMissing
+        expr: time() - kube_cronjob_status_last_successful_time{namespace="shop", cronjob="postgres-backup"} > 26 * 3600
+        labels: { severity: ticket }
+        annotations:
+          summary: "The last backup is more than 26 hours old"
+          runbook: docs/runbooks/restore.md
+
+      - alert: TargetDown
+        expr: up == 0
+        for: 1m
+        labels: { severity: ticket }
+        annotations:
+          summary: "Prometheus cannot read {{ $labels.job }} at {{ $labels.instance }}"
+          runbook: docs/runbooks/service-down.md

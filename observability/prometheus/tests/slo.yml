@@ -1,0 +1,87 @@
+# 10 requests per second, sampled every 30 seconds. The history is six hours long, so these are the
+# detection times of a service that has been running, not of a cluster created minutes ago.
+rule_files:
+  - ../slo.rules.yml
+  - ../alerts.rules.yml
+
+evaluation_interval: 30s
+
+tests:
+  - name: a total outage pages in five minutes and clears in five
+    interval: 30s
+    input_series:
+      - series: traefik_router_requests_total{router="websecure-shop@kubernetes", code="200"}
+        values: 0+300x720 216000x20 216000+300x60
+      - series: traefik_router_requests_total{router="websecure-shop@kubernetes", code="503"}
+        values: 0x720 300+300x19 6000x60
+    alert_rule_test:
+      - eval_time: 6h
+        alertname: ErrorsBurnFast
+      - eval_time: 6h4m
+        alertname: ErrorsBurnFast
+      - eval_time: 6h5m
+        alertname: ErrorsBurnFast
+        exp_alerts: &errors_fast
+          - exp_labels: { severity: page }
+            exp_annotations:
+              summary: "Server errors: spending 2% of the 30-day budget in one hour"
+              runbook: docs/runbooks/slo-burn.md
+      - eval_time: 6h12m
+        alertname: ErrorsBurnFast
+        exp_alerts: *errors_fast
+      - eval_time: 6h16m
+        alertname: ErrorsBurnFast
+
+  - name: errors within the objective never page
+    interval: 30s
+    input_series:
+      - series: traefik_router_requests_total{router="websecure-shop@kubernetes", code="200"}
+        values: 0+299x1440
+      - series: traefik_router_requests_total{router="websecure-shop@kubernetes", code="500"}
+        values: 0+1x1440
+    alert_rule_test:
+      - { eval_time: 6h, alertname: ErrorsBurnFast }
+      - { eval_time: 12h, alertname: ErrorsBurnSlow }
+
+  - name: a small leak is caught by the slow alert only
+    interval: 30s
+    input_series:
+      - series: traefik_router_requests_total{router="websecure-shop@kubernetes", code="200"}
+        values: 0+288x1440
+      - series: traefik_router_requests_total{router="websecure-shop@kubernetes", code="500"}
+        values: 0+12x1440
+    alert_rule_test:
+      - { eval_time: 8h, alertname: ErrorsBurnFast }
+      - eval_time: 8h
+        alertname: ErrorsBurnSlow
+        exp_alerts:
+          - exp_labels: { severity: page }
+            exp_annotations:
+              summary: "Server errors: spending 5% of the 30-day budget in six hours"
+              runbook: docs/runbooks/slo-burn.md
+
+  - name: slow answers page even when none of them fails
+    interval: 30s
+    input_series:
+      - series: traefik_router_request_duration_seconds_count{router="websecure-shop@kubernetes"}
+        values: 0+300x720 216300+300x40
+      - series: traefik_router_request_duration_seconds_bucket{router="websecure-shop@kubernetes", le="0.5"}
+        values: 0+300x720 216000x40
+    alert_rule_test:
+      - { eval_time: 6h, alertname: LatencyBurnFast }
+      - eval_time: 6h15m
+        alertname: LatencyBurnFast
+        exp_alerts:
+          - exp_labels: { severity: page }
+            exp_annotations:
+              summary: "Slow requests: spending 2% of the 30-day budget in one hour"
+              runbook: docs/runbooks/slo-burn.md
+
+  - name: another service does not count
+    interval: 30s
+    input_series:
+      - series: traefik_router_requests_total{router="websecure-other@kubernetes", code="503"}
+        values: 0+300x720
+    promql_expr_test:
+      - expr: slo:error_ratio:rate5m
+        eval_time: 6h
