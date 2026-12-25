@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TOOLS_DIR: ${{ github.workspace }}/.tools
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install tools
+        run: |
+          scripts/install-tools.sh
+          echo "$TOOLS_DIR" >> "$GITHUB_PATH"
+      - run: scripts/check.sh
+      - name: Import a sample zone with the real provider and no changes
+        run: cloudflare/tests/import.sh
+      - name: The same code also works with Terraform
+        run: |
+          cp -R cloudflare "$RUNNER_TEMP/terraform"
+          cd "$RUNNER_TEMP/terraform"
+          rm -rf .terraform .terraform.lock.hcl
+          terraform init -backend=false -input=false
+          terraform validate
+          terraform test
+
+  cluster:
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install tools
+        run: |
+          scripts/install-tools.sh k3d kubectl helm
+          echo "$TOOLS_DIR" >> "$GITHUB_PATH"
+      - run: make up
+      - run: make test
+      - name: A release and a crash lose no requests
+        run: python3 gamedays/run.py --repeat 1 release pod-crash
+      - name: State of the cluster
+        if: failure()
+        run: |
+          export KUBECONFIG=.local/kubeconfig
+          kubectl get pods --all-namespaces --output wide
+          kubectl get events --all-namespaces --sort-by=.lastTimestamp | tail -50
+      - if: always()
+        run: make down
